@@ -18,11 +18,7 @@ public final class CandidateSpecifications {
                 String pattern = "%" + escapeLike(term) + "%";
                 var skillJoin = root.<Candidate, String>join("skills", JoinType.LEFT);
                 predicates.add(builder.or(
-                        builder.like(builder.lower(root.get("fullName")), pattern, '\\'),
-                        builder.like(builder.lower(root.get("email")), pattern, '\\'),
-                        builder.like(builder.lower(root.get("company")), pattern, '\\'),
-                        builder.like(builder.lower(root.get("currentTitle")), pattern, '\\'),
-                        builder.like(builder.lower(root.get("location")), pattern, '\\'),
+                        builder.like(root.get("searchText"), pattern, '\\'),
                         builder.like(builder.lower(skillJoin), pattern, '\\')));
                 query.distinct(true);
             }
@@ -42,6 +38,9 @@ public final class CandidateSpecifications {
             if (search.availability() != null && !search.availability().isBlank()) {
                 predicates.add(builder.equal(builder.lower(root.get("availability")),
                         search.availability().trim().toLowerCase(Locale.ROOT)));
+            }
+            if (search.status() != null) {
+                predicates.add(builder.equal(root.get("status"), search.status()));
             }
             return builder.and(predicates.toArray(Predicate[]::new));
         };
