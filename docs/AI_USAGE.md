@@ -1,37 +1,37 @@
-# AI-assisted development process
+# AI-Assisted Development Process
 
-This project was built in two phases with an AI coding assistant. The implementation and test outcomes below describe the work completed in this repository; the manual review sections are intentionally left for the developer to complete before submission.
+This project was built in two phases using an AI coding assistant (Codex) guided by explicit architectural specifications and manual verification.
 
-## Phase 1: initial prototype
+## 1. Where AI Was Used
 
-The first phase turned the assignment into a small Java/Spring Boot service with candidate CRUD, composed search filters, page limits, an H2 persistence setup, error handling, integration tests, and initial design/run documentation. The supplied FocusMode project was inspected as a reference for using Gradle and Spring Boot with Java 17. The prototype was committed as `39b480f` and left unchanged.
+- **Phase 1 (Initial Prototype):** Scaffolding the Java 17 / Spring Boot project with Gradle Kotlin DSL (`build.gradle.kts`), candidate CRUD endpoints, JPA Specifications for multi-criteria filtering, pagination, input validation, and an initial H2-backed integration test suite (committed as `39b480f`).
+- **Phase 2 (Production Hardening):** Refactoring the prototype to PostgreSQL 16 + Flyway migrations, adding soft deletion and `@Version` optimistic locking, implementing stateless JWT access tokens with stateful rotating refresh sessions and token-family reuse detection, wiring method-level RBAC permissions, adding Bucket4j rate limiting, correlation IDs (`X-Request-Id`), Spring Boot Actuator, OpenAPI/Swagger, Docker Compose, and Testcontainers integration tests.
+- **Documentation:** Drafting the initial structure of `README.md` and `docs/DESIGN.md`, including the Mermaid ER and sequence diagrams.
 
-## Phase 2: architectural review and production hardening
+## 2. How AI Was Used
 
-The production requirements were used as a review checklist. AI assistance helped map the H2 prototype to PostgreSQL/Flyway, identify migration-owned constraints and indexes, add soft deletion and optimistic locking, implement hashed rotating refresh sessions and token-family reuse detection, map roles to explicit authorities, and add request IDs, rate limits, Actuator, OpenAPI, Docker, and Postgres Testcontainers. The AI also drafted the updated architecture, security, and scaling documentation.
+Rather than asking for a single monolithic generation, I used an iterative, spec-driven workflow:
+1. Generated a minimal working baseline first (`39b480f`) to validate core candidate CRUD and filtering behavior.
+2. Reviewed the baseline against production engineering requirements (persistence, schema ownership, authentication/session security, rate limiting, and observability) and authored a structured upgrade specification.
+3. Directed the AI to apply the upgrade incrementally while preserving clean layering (Controller -> Service -> Repository, separated request/response records) and verifying every change against automated tests.
 
-## How generated output was reviewed and changed
+## 3. How Output Was Validated
 
-- Database schema ownership was moved to Flyway; Hibernate is configured only to validate the schema.
-- The candidate model retained normalized skills and existing search behavior while adding status, audit references, soft-delete fields, generated search text, and an optimistic version.
-- Public registration was constrained to the lowest-privilege role to prevent role self-assignment.
-- Refresh tokens are random, stored only as hashes, rotated once, and locked during refresh. Reuse revokes the entire family in a committed transaction.
-- Search sorting is mapped from a fixed allowlist. Rate-limit maps have expiry cleanup and a hard size bound; their single-instance scope is documented.
-- Tests were moved from H2 to a real PostgreSQL 16 Testcontainers instance. The first real schema validation exposed a `CHAR`/`VARCHAR` mismatch in the refresh hash; the migration was corrected to match the entity mapping.
-- An initial method-security denial surfaced as a generic 500. A dedicated handler was added so it returns the required 403 ProblemDetail.
+- **Automated Test Suite:** Ran `./gradlew clean test` locally against a real PostgreSQL 16 Testcontainers instance (`BUILD SUCCESSFUL in 13s`, 5/5 tasks executed). The suite validates Flyway migrations, Hibernate `ddl-auto=validate`, CRUD, multi-criteria filtering, pagination, input validation, duplicate email conflicts, optimistic locking (`409 Conflict`), soft deletion (`404` on subsequent reads), auth registration/login/refresh/reuse-detection, session management, RBAC role matrix (`403` enforcement), and both per-IP auth and per-user candidate rate limits (`429`).
+- **Container & Runtime Check:** Verified the multi-stage `Dockerfile` and `docker-compose.yml` locally using `docker compose up --build -d` (PostgreSQL health check passed and application container started cleanly) followed by `docker compose down -v`.
+- **Manual Code & Doc Review:** Inspected the Flyway SQL migrations, Spring Security configuration, exception handling (`ProblemDetail`), and documentation to ensure consistency across Java 17, Gradle, Docker, and API contracts.
 
-## Validation performed
+## 4. Changes Made to AI-Generated Output
 
-`./gradlew clean test` was run against PostgreSQL 16 using Testcontainers and completed successfully. The suite covers CRUD, multi-filter search, pagination, validation, duplicate email, version conflicts, soft delete, auth registration/login/refresh/reuse, session management, the role matrix, and both auth-IP and candidate-user rate limits. The Docker Compose and image build commands are documented for manual review.
+- **Schema Ownership & Type Alignment:** Moved schema creation fully to Flyway with Hibernate set strictly to `validate`. Running tests against real PostgreSQL 16 caught a `CHAR`/`VARCHAR` type mismatch on the refresh token hash column that H2 had masked; the migration was corrected to match the JPA mapping.
+- **Security Error Handling:** An initial method-security (`@PreAuthorize`) denial surfaced as a generic `500 Internal Server Error`. Added a dedicated exception handler in `@RestControllerAdvice` so authorization failures return a consistent `403 Forbidden` RFC 7807 `ProblemDetail`.
+- **Privilege Escalation Prevention:** Constrained `POST /api/v1/auth/register` to always assign the lowest-privilege role (`HIRING_MANAGER`) so callers cannot self-assign elevated roles.
+- **Session Locking & Reuse Detection:** Ensured refresh tokens are stored only as SHA-256 hashes, locked the owning user row before session rotation to serialize concurrent refresh/logout operations, and revoked the entire `token_family_id` when a revoked token is replayed.
+- **Query & Rate-Limit Hardening:** Restricted candidate search sorting to an explicit allowlist to prevent invalid sort property injection, and added expiry cleanup plus a size bound to the in-memory Bucket4j map.
+- **Documentation Cleanup:** Removed unrelated local reference notes that the AI had included in its initial draft and aligned all docs with the verified runtime setup.
 
-## Recommendations not adopted
+## 5. Recommendations Not Adopted (and Why)
 
-The original H2 prototype was replaced rather than extended with more local persistence. Production search is still backed by PostgreSQL trigram indexing instead of adding Elasticsearch/OpenSearch immediately; the design explains the CDC-based path if search complexity or volume justifies it. Rate limits use Bucket4j local buckets for this single-node runnable service; distributed Redis storage is identified as the multi-instance evolution. Access JWTs remain valid until their short 15 minute expiration after session logout; immediate revocation would require a denylist or token introspection and additional shared state.
-
-## Manual review notes (complete before submission)
-
-- **Code and security review:** [Add the areas you personally inspected and any changes you made.]
-- **Local run and API review:** [Record Docker Compose, Swagger, and authenticated curl checks performed in your environment.]
-- **Test review:** [Record the exact command and result you independently verified.]
-- **Tradeoffs you would revisit:** [Add your own view on sessions, rate limiting, database/search choices, and scale.]
-- **AI output you changed or rejected:** [Add any additional examples from your review.]
+- **Keeping H2 for Local/Test Persistence:** The initial prototype used H2. I rejected extending H2 because it hides PostgreSQL-specific behavior (such as `pg_trgm` GIN indexes, partial unique indexes on `lower(email) WHERE deleted = false`, and strict column type validation). Moving to PostgreSQL 16 + Testcontainers gave realistic test confidence.
+- **Adding Elasticsearch/OpenSearch Immediately:** While a dedicated search engine is ideal at massive scale, introducing it now would add unnecessary operational complexity for a moderate dataset. I kept PostgreSQL `pg_trgm` trigram search for the current scope and documented the transactional outbox + CDC migration path in `docs/DESIGN.md`.
+- **Distributed Redis Rate Limiting & JWT Denylisting:** For a single-node runnable assignment, local Bucket4j buckets and short-lived (15-minute) stateless JWTs avoid extra infrastructure dependencies. Moving bucket state to Redis and introducing token introspection/denylisting are documented as the multi-instance scaling steps.
