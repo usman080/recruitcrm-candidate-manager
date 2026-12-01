@@ -78,13 +78,13 @@ sequenceDiagram
     participant API
     participant DB
     Client->>API: login(email, password)
-    API->>DB: verify password; insert hashed refresh session
+    API->>DB: verify password & insert hashed refresh session
     API-->>Client: access JWT (15m) + refresh token (7d)
     Client->>API: refresh(token A)
-    API->>DB: lock A; revoke A; insert token B in family F
+    API->>DB: lock A, revoke A & insert token B in family F
     API-->>Client: new access JWT + token B
     Client->>API: replay token A
-    API->>DB: detect revoked A; revoke all sessions in F
+    API->>DB: detect revoked A & revoke all sessions in F
     API-->>Client: 401 ProblemDetail
 ```
 
